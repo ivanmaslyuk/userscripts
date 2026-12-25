@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Курсы валют при наведении
 // @namespace    urn:currency-hover:exchangerate-api
-// @version      1.0.1
+// @version      1.0.2
 // @description  Пересчитывает цены при наведении и сохраняет курсы в Tampermonkey.
 // @match        http://*/*
 // @match        https://*/*
@@ -557,9 +557,52 @@
         return { rects, nodes };
     }
 
+    function amazonPriceAtPointer(element, context, x, y) {
+        const container = element.closest('.a-price');
+        if (!container) return null;
+
+        const findPart = (selector) => [...container.querySelectorAll(selector)]
+            .find((part) => part.closest('.a-price') === container);
+        const whole = findPart('.a-price-whole');
+        const fraction = findPart('.a-price-fraction');
+        if (!whole || !fraction) return null;
+
+        const symbol = findPart('.a-price-symbol');
+        const parts = [symbol, whole, fraction].filter(Boolean);
+        const rects = [];
+        for (const part of parts) {
+            const visible = collectText(part);
+            if (visible) {
+                rects.push(...priceHitboxes({ start: 0, end: visible.text.length }, visible.fragments).rects);
+            }
+        }
+        if (!rects.some((rect) => containsPoint(rect, x, y))) return null;
+
+        // В a-offscreen цена уже записана с десятичным разделителем.
+        const accessible = findPart('.a-offscreen');
+        const accessiblePrices = accessible ? findPrices(accessible.textContent.trim(), context) : [];
+        let [price] = accessiblePrices;
+        if (accessiblePrices.length !== 1) {
+            if (!symbol) return null;
+            const integer = normalizeText(whole.textContent).replace(/[.,٫٬\s'’]/gu, '');
+            const decimals = normalizeText(fraction.textContent).trim();
+            if (!new RegExp(`^[-+]?${DIGIT}+$`, 'u').test(integer) ||
+                !new RegExp(`^${DIGIT}{1,8}$`, 'u').test(decimals)) return null;
+            [price] = findPrices(`${symbol.textContent.trim()} ${integer}٫${decimals}`, context);
+        }
+        if (!price) return null;
+
+        const nodes = [...parts, accessible].filter(Boolean).map((node) => ({ node, value: node.textContent }));
+        return { ...price, rects, nodes, x, y };
+    }
+
     function priceAtPointer({ path, x, y }) {
         const element = path.find((item) => item instanceof Element);
         if (!element || element.isContentEditable || element.closest(EXCLUDED)) return null;
+
+        const context = pageContext(element);
+        const amazonPrice = amazonPriceAtPointer(element, context, x, y);
+        if (amazonPrice) return amazonPrice;
 
         const shadowRoots = path.filter((item) => item instanceof ShadowRoot);
         const caret = document.caretPositionFromPoint?.(x, y, { shadowRoots });
@@ -568,7 +611,6 @@
         const parent = caretNode?.parentElement;
         let scope = parent && (parent === element || element.contains(parent) || parent.contains(element))
             && caretNode.nodeType === Node.TEXT_NODE ? (parent.contains(element) ? element : parent) : element;
-        const context = pageContext(element);
         let best = null;
         for (let level = 0; scope && level < MAX_SCOPES; level++, scope = scope.parentElement) {
             if (scope === document.body || scope === document.documentElement) break;
@@ -613,7 +655,7 @@
             pointerFrame = undefined;
             const pointer = scheduledPointer;
             if (activePrice?.rects.some((rect) => containsPoint(rect, pointer.x, pointer.y)) &&
-                activePrice.nodes.every(({ node, value }) => node.isConnected && node.data === value)) {
+                activePrice.nodes.every(({ node, value }) => node.isConnected && node.textContent === value)) {
                 activePrice.x = pointer.x;
                 activePrice.y = pointer.y;
                 if (popup && !popup.hidden) positionPopup();
