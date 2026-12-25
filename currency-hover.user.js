@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Курсы валют при наведении
 // @namespace    urn:currency-hover:exchangerate-api
-// @version      1.1.0
+// @version      1.1.1
 // @description  Пересчитывает цены при наведении и сохраняет курсы в Tampermonkey.
 // @updateURL    https://raw.githubusercontent.com/ivanmaslyuk/userscripts/main/currency-hover.user.js
 // @downloadURL  https://raw.githubusercontent.com/ivanmaslyuk/userscripts/main/currency-hover.user.js
@@ -506,6 +506,13 @@
     const MAX_NODES = 90;
     const EXCLUDED = 'script, style, noscript, template, input, textarea, select, option, svg, canvas';
     const BLOCK_DISPLAY = /^(block|flex|grid|table|list-item|flow-root)/u;
+    const IS_WOLT = /(?:^|\.)wolt\.com$/u.test(window.location.hostname);
+    const WOLT_CARD = '[data-test-id="horizontal-item-card"]';
+    const WOLT_PRICES = [
+        '[data-test-id="horizontal-item-card-price"]',
+        '[data-test-id="horizontal-item-card-discounted-price"]',
+        '[data-test-id="horizontal-item-card-original-price"]',
+    ].join(', ');
 
     function collectText(root) {
         const fragments = [];
@@ -565,6 +572,22 @@
         return { rects, nodes };
     }
 
+    function woltPriceAtPointer(card, x, y) {
+        // Кнопка поверх карточки получает pointermove вместо видимой цены.
+        for (const element of card.querySelectorAll(WOLT_PRICES)) {
+            if (!containsPoint(element.getBoundingClientRect(), x, y)) continue;
+            const content = collectText(element);
+            if (!content) continue;
+            for (const price of findPrices(content.text, pageContext(element))) {
+                const box = priceHitboxes(price, content.fragments);
+                if (box.rects.some((rect) => containsPoint(rect, x, y))) {
+                    return { ...price, ...box, x, y };
+                }
+            }
+        }
+        return null;
+    }
+
     function amazonPriceAtPointer(element, context, x, y) {
         const container = element.closest('.a-price');
         if (!container) return null;
@@ -607,6 +630,9 @@
     function priceAtPointer({ path, x, y }) {
         const element = path.find((item) => item instanceof Element);
         if (!element || element.isContentEditable || element.closest(EXCLUDED)) return null;
+
+        const woltCard = IS_WOLT && element.closest(WOLT_CARD);
+        if (woltCard) return woltPriceAtPointer(woltCard, x, y);
 
         const context = pageContext(element);
         const amazonPrice = amazonPriceAtPointer(element, context, x, y);
