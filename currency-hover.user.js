@@ -1,11 +1,14 @@
 // ==UserScript==
 // @name         Курсы валют при наведении
 // @namespace    urn:currency-hover:exchangerate-api
-// @version      1.0.3
+// @version      1.1.0
 // @description  Пересчитывает цены при наведении и сохраняет курсы в Tampermonkey.
+// @updateURL    https://raw.githubusercontent.com/ivanmaslyuk/userscripts/main/currency-hover.user.js
+// @downloadURL  https://raw.githubusercontent.com/ivanmaslyuk/userscripts/main/currency-hover.user.js
 // @match        http://*/*
 // @match        https://*/*
 // @run-at       document-idle
+// @sandbox      DOM
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
@@ -17,14 +20,13 @@
 (() => {
     'use strict';
 
-    // Вставьте ключ ExchangeRate-API и сохраните скрипт.
-    const API_KEY = 'YOUR_API_KEY_HERE';
     const DEFAULTS = { main: 'GEL', extra: ['EUR', 'RUB', 'USD'] };
 
     const DAY = 24 * 60 * 60 * 1000;
     const REQUEST_TIMEOUT = 15_000;
     const CLAIM_DELAY = 200;
     const SETTINGS_KEY = 'currency-hover-settings';
+    const API_KEY_STORAGE_KEY = 'currency-hover-api-key';
     const CACHE_KEY = 'currency-hover-rates';
     const LOCALE = 'ru-RU';
 
@@ -200,6 +202,7 @@
     });
     if (window === window.top) {
         GM_registerMenuCommand('Валюты для пересчёта…', configureCurrencies);
+        GM_registerMenuCommand('Ключ ExchangeRate-API…', configureApiKey);
     }
 
     document.addEventListener('pointermove', trackPointer, { capture: true, passive: true });
@@ -225,6 +228,11 @@
             .join('|');
         prefixPattern = new RegExp(`(?<![\\p{L}\\p{M}])(${tokens})${HSPACE}*$`, 'u');
         suffixPattern = new RegExp(`^${HSPACE}*(${tokens})(?![\\p{L}\\p{M}])`, 'u');
+    }
+
+    function configureApiKey() {
+        const token = window.prompt('Введите API-ключ ExchangeRate-API. Он сохранится в Tampermonkey.')?.trim();
+        if (token) GM_setValue(API_KEY_STORAGE_KEY, token);
     }
 
     function configureCurrencies() {
@@ -268,9 +276,9 @@
     }
 
     function refreshRates() {
-        const token = API_KEY.trim();
-        if (!token || token === 'YOUR_API_KEY_HERE') return;
         if (pendingRequest || Date.now() < nextRequestAt(cache)) return;
+        const token = GM_getValue(API_KEY_STORAGE_KEY, '');
+        if (!token) return;
 
         pendingRequest = reserveAndFetchRates(token).finally(() => {
             pendingRequest = undefined;
@@ -780,8 +788,8 @@
             if (cache.error) showStatus('Сохранённые курсы · обновление недоступно');
             const missing = targets.filter((target) => !getRate(target));
             if (missing.length) showStatus(`Нет курса: ${missing.join(', ')}`);
-        } else if (!API_KEY.trim() || API_KEY.trim() === 'YOUR_API_KEY_HERE') {
-            showStatus('Укажите API_KEY в настройках скрипта.');
+        } else if (!GM_getValue(API_KEY_STORAGE_KEY, '')) {
+            showStatus('В меню Tampermonkey выберите «Ключ ExchangeRate-API…».');
         } else if (cache.error) {
             showStatus(cache.error);
             const retry = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' })
