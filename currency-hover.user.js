@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Курсы валют при наведении
 // @namespace    urn:currency-hover:exchangerate-api
-// @version      1.0.2
+// @version      1.0.3
 // @description  Пересчитывает цены при наведении и сохраняет курсы в Tampermonkey.
 // @match        http://*/*
 // @match        https://*/*
@@ -19,7 +19,7 @@
 
     // Вставьте ключ ExchangeRate-API и сохраните скрипт.
     const API_KEY = 'YOUR_API_KEY_HERE';
-    const DEFAULTS = { main: 'GEL', extra: ['EUR', 'RUB'] };
+    const DEFAULTS = { main: 'GEL', extra: ['EUR', 'RUB', 'USD'] };
 
     const DAY = 24 * 60 * 60 * 1000;
     const REQUEST_TIMEOUT = 15_000;
